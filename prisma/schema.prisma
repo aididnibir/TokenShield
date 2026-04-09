@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String           @id @default(cuid())
+  email        String           @unique
+  passwordHash String
+  createdAt    DateTime         @default(now())
+  sessions     RefreshSession[]
+}
+
+/// One row per issued refresh token (single-use via rotation).
+model RefreshSession {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Stable id for this login chain; used for reuse-attack detection.
+  familyId    String
+  /// Matches JWT `jti` claim for this token instance.
+  jti         String       @unique
+  /// SHA-256 hex of the refresh JWT (never store raw tokens).
+  tokenHash   String       @unique
+  status      SessionStatus @default(ACTIVE)
+  expiresAt   DateTime
+  createdAt   DateTime     @default(now())
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  /// Optional metadata for auditing / anomaly detection
+  ipAddress   String?
+  userAgent   String?
+
+  @@index([userId, status])
+  @@index([familyId])
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+}
+
+/// Short-lived blocklist for access tokens after logout (until natural expiry).
+model AccessTokenDenylist {
+  jti       String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
